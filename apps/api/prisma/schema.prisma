@@ -1,0 +1,934 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTHENTICATION & AUTHORIZATION
+// ============================================
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  password      String
+  firstName     String
+  lastName      String
+  avatar        String?
+  role          UserRole @default(USER)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  isActive      Boolean  @default(true)
+  lastLoginAt   DateTime?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  roleAssignments    RoleAssignment[]
+  auditLogs          AuditLog[]
+  conversations      Conversation[]
+  reports            Report[]
+  orgChartVersions   OrgChartVersion[]
+  workforcePlans     WorkforcePlan[]
+  scenarios          Scenario[]
+
+  @@index([organizationId])
+  @@index([email])
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  USER
+  VIEWER
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  logo        String?
+  settings    Json?    // OrganizationSettings JSON
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  users             User[]
+  projects          Project[]
+  roles             Role[]
+  orgUnits          OrgUnit[]
+  positions         Position[]
+  orgChartVersions  OrgChartVersion[]
+  jobFamilies       JobFamily[]
+  jobRoles          JobRole[]
+  competencies      Competency[]
+  skills            Skill[]
+  workforcePlans    WorkforcePlan[]
+  scenarios         Scenario[]
+  careerPathways    CareerPathway[]
+  learningPaths     LearningPath[]
+  courses           Course[]
+  certificates      Certificate[]
+  reports           Report[]
+  conversations     Conversation[]
+  integrations      Integration[]
+  auditLogs         AuditLog[]
+
+  @@index([slug])
+}
+
+model Role {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  permissions      RolePermission[]
+  assignments      RoleAssignment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  resource    String
+  action      PermissionAction
+  description String?
+
+  createdAt   DateTime @default(now())
+
+  // Relations
+  roles       RolePermission[]
+}
+
+enum PermissionAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  EXECUTE
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+}
+
+model RoleAssignment {
+  id        String   @id @default(uuid())
+  userId    String
+  roleId    String
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  userId         String
+  action         String
+  entity         String
+  entityId       String
+  changes        Json?
+  ipAddress      String?
+  userAgent      String?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  user           User     @relation(fields: [userId], references: [id])
+
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+// ============================================
+// PROJECT & WORKSPACE
+// ============================================
+
+model Project {
+  id                String   @id @default(uuid())
+  name              String
+  description       String?
+  status            ProjectStatus @default(ACTIVE)
+
+  tasksCompleted    Int      @default(0)
+  teamMembersCount  Int      @default(0)
+  deadlinesCount    Int      @default(0)
+
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+  COMPLETED
+}
+
+// ============================================
+// ORG DESIGN STUDIO
+// ============================================
+
+model OrgChartVersion {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  isBaseline     Boolean  @default(false)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById    String
+  createdBy      User     @relation(fields: [createdById], references: [id])
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  orgUnits       OrgUnit[]
+  positions      Position[]
+
+  @@index([organizationId])
+  @@index([isBaseline])
+}
+
+model OrgUnit {
+  id             String   @id @default(uuid())
+  name           String
+  code           String?
+  parentId       String?
+  level          Int
+  unitType       String
+  description    String?
+  capabilities   String[] // Array of capabilities
+  status         OrgUnitStatus @default(ACTIVE)
+  effectiveDate  DateTime?
+
+  headPositionId String?  @unique
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  versionId      String?
+  version        OrgChartVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+
+  parent         OrgUnit?  @relation("OrgUnitHierarchy", fields: [parentId], references: [id])
+  children       OrgUnit[] @relation("OrgUnitHierarchy")
+
+  positions      Position[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([versionId])
+  @@index([parentId])
+}
+
+enum OrgUnitStatus {
+  ACTIVE
+  INACTIVE
+  PLANNED
+}
+
+model Position {
+  id             String   @id @default(uuid())
+  title          String
+  code           String?
+  unitId         String
+  reportsToId    String?
+  jobRoleId      String?
+  employeeId     String?
+  status         PositionStatus @default(VACANT)
+  fte            Float    @default(1.0)
+  location       String?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  versionId      String?
+  version        OrgChartVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+
+  unit           OrgUnit  @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  reportsTo      Position? @relation("PositionReporting", fields: [reportsToId], references: [id])
+  directReports  Position[] @relation("PositionReporting")
+
+  jobRole        JobRole? @relation(fields: [jobRoleId], references: [id])
+
+  headOfUnit     OrgUnit?  @relation(fields: [id], references: [headPositionId])
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([versionId])
+  @@index([unitId])
+  @@index([reportsToId])
+  @@index([jobRoleId])
+}
+
+enum PositionStatus {
+  FILLED
+  VACANT
+  PLANNED
+}
+
+// ============================================
+// JOB ARCHITECT
+// ============================================
+
+model JobFamily {
+  id             String   @id @default(uuid())
+  name           String
+  code           String?
+  description    String?
+  parentId       String?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  parent         JobFamily?  @relation("JobFamilyHierarchy", fields: [parentId], references: [id])
+  children       JobFamily[] @relation("JobFamilyHierarchy")
+
+  jobRoles       JobRole[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([parentId])
+}
+
+model JobRole {
+  id                String   @id @default(uuid())
+  title             String
+  code              String?
+  familyId          String
+  level             Int?
+  grade             String?
+  description       String?
+  responsibilities  String[] // Array of responsibility strings
+  accountabilities  String[] // Array of accountability strings
+  requiredSkills    String[] // Array of skill IDs
+  preferredSkills   String[] // Array of skill IDs
+
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  family            JobFamily @relation(fields: [familyId], references: [id])
+
+  positions         Position[]
+  jobDescriptions   JobDescription[]
+  kpis              JobKPI[]
+  competencies      JobCompetency[]
+  careerPathwaysFrom CareerPathway[] @relation("FromRole")
+  careerPathwaysTo   CareerPathway[] @relation("ToRole")
+  demandModels      DemandModel[]
+  supplyModels      SupplyModel[]
+
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([familyId])
+}
+
+model JobDescription {
+  id              String   @id @default(uuid())
+  roleId          String
+  title           String
+  summary         String   @db.Text
+  responsibilities String[] // Array
+  requirements    String[] // Array
+  qualifications  String[] // Array
+  generatedByAI   Boolean  @default(false)
+
+  organizationId  String
+
+  role            JobRole  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([roleId])
+}
+
+model JobKPI {
+  id          String   @id @default(uuid())
+  roleId      String
+  name        String
+  description String?
+  target      String?
+  unit        String?
+
+  role        JobRole  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([roleId])
+}
+
+// ============================================
+// COMPETENCY & SKILLS
+// ============================================
+
+model Competency {
+  id             String   @id @default(uuid())
+  name           String
+  code           String?
+  category       String
+  description    String?
+  type           CompetencyType
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  jobCompetencies JobCompetency[]
+  courses         CourseCompetency[]
+  certificates    CertificateCompetency[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([type])
+  @@index([category])
+}
+
+enum CompetencyType {
+  TECHNICAL
+  BEHAVIORAL
+  LEADERSHIP
+}
+
+model Skill {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  category       String
+  subcategory    String?
+  proficiencyLevels Json?  // Array of ProficiencyLevel objects
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  courses        CourseSkill[]
+  certificates   CertificateSkill[]
+  learningPaths  LearningPathSkill[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([category])
+}
+
+model JobCompetency {
+  id            String   @id @default(uuid())
+  jobRoleId     String
+  competencyId  String
+  requiredLevel Int      @default(1)
+
+  jobRole       JobRole     @relation(fields: [jobRoleId], references: [id], onDelete: Cascade)
+  competency    Competency  @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+
+  @@unique([jobRoleId, competencyId])
+  @@index([jobRoleId])
+  @@index([competencyId])
+}
+
+// ============================================
+// WORKFORCE PLANNING
+// ============================================
+
+model WorkforcePlan {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  startDate      DateTime
+  endDate        DateTime
+  status         WorkforcePlanStatus @default(DRAFT)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById    String
+  createdBy      User     @relation(fields: [createdById], references: [id])
+
+  demandModels   DemandModel[]
+  supplyModels   SupplyModel[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+}
+
+enum WorkforcePlanStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+model DemandModel {
+  id          String   @id @default(uuid())
+  planId      String
+  roleId      String
+  period      String   // e.g., "2024-Q1"
+  demandQty   Int
+  drivers     Json     // Array of DemandDriver objects
+  assumptions String?
+
+  plan        WorkforcePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  role        JobRole       @relation(fields: [roleId], references: [id])
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([planId])
+  @@index([roleId])
+  @@index([period])
+}
+
+model SupplyModel {
+  id               String   @id @default(uuid())
+  planId           String
+  roleId           String
+  period           String
+  currentSupply    Int
+  projectedSupply  Int
+  attritionRate    Float
+  hires            Int      @default(0)
+  transfers        Int      @default(0)
+
+  plan             WorkforcePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  role             JobRole       @relation(fields: [roleId], references: [id])
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([planId])
+  @@index([roleId])
+  @@index([period])
+}
+
+// ============================================
+// SCENARIO MODELING
+// ============================================
+
+model Scenario {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  baselineId     String?
+  status         ScenarioStatus @default(DRAFT)
+  costImpact     Float?
+  riskScore      Float?
+  data           Json?    // Scenario-specific data/changes
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById    String
+  createdBy      User     @relation(fields: [createdById], references: [id])
+
+  baseline       Scenario?  @relation("ScenarioBaseline", fields: [baselineId], references: [id])
+  variants       Scenario[] @relation("ScenarioBaseline")
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([baselineId])
+}
+
+enum ScenarioStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+  IMPLEMENTED
+}
+
+// ============================================
+// CAREER PATHWAYS & LEARNING
+// ============================================
+
+model CareerPathway {
+  id                    String   @id @default(uuid())
+  name                  String
+  fromRoleId            String
+  toRoleId              String
+  type                  PathwayType
+  estimatedTimeMonths   Int
+  requiredSkills        String[] // Array of skill IDs
+  developmentActivities String[] // Array of activity descriptions
+
+  organizationId        String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  fromRole              JobRole  @relation("FromRole", fields: [fromRoleId], references: [id])
+  toRole                JobRole  @relation("ToRole", fields: [toRoleId], references: [id])
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([fromRoleId])
+  @@index([toRoleId])
+}
+
+enum PathwayType {
+  VERTICAL
+  LATERAL
+  DIAGONAL
+}
+
+model LearningPath {
+  id              String   @id @default(uuid())
+  name            String
+  description     String?
+  targetRoleId    String?
+  estimatedHours  Int
+
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  courses         LearningPathCourse[]
+  skills          LearningPathSkill[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+model Course {
+  id             String   @id @default(uuid())
+  title          String
+  description    String?
+  provider       String?
+  duration       Int
+  durationUnit   DurationUnit @default(HOURS)
+  url            String?
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  skills         CourseSkill[]
+  competencies   CourseCompetency[]
+  learningPaths  LearningPathCourse[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+enum DurationUnit {
+  HOURS
+  DAYS
+  WEEKS
+  MONTHS
+}
+
+model Certificate {
+  id                   String   @id @default(uuid())
+  name                 String
+  issuingOrganization  String
+  description          String?
+  validityMonths       Int?
+
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  skills               CertificateSkill[]
+  competencies         CertificateCompetency[]
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+// Junction tables for many-to-many relationships
+
+model LearningPathCourse {
+  id             String @id @default(uuid())
+  learningPathId String
+  courseId       String
+  order          Int    @default(0)
+
+  learningPath   LearningPath @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+  course         Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([learningPathId, courseId])
+  @@index([learningPathId])
+  @@index([courseId])
+}
+
+model LearningPathSkill {
+  id             String @id @default(uuid())
+  learningPathId String
+  skillId        String
+
+  learningPath   LearningPath @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+  skill          Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([learningPathId, skillId])
+  @@index([learningPathId])
+  @@index([skillId])
+}
+
+model CourseSkill {
+  id        String @id @default(uuid())
+  courseId  String
+  skillId   String
+
+  course    Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  skill     Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, skillId])
+  @@index([courseId])
+  @@index([skillId])
+}
+
+model CourseCompetency {
+  id           String @id @default(uuid())
+  courseId     String
+  competencyId String
+
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  competency   Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, competencyId])
+  @@index([courseId])
+  @@index([competencyId])
+}
+
+model CertificateSkill {
+  id            String @id @default(uuid())
+  certificateId String
+  skillId       String
+
+  certificate   Certificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  skill         Skill       @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([certificateId, skillId])
+  @@index([certificateId])
+  @@index([skillId])
+}
+
+model CertificateCompetency {
+  id            String @id @default(uuid())
+  certificateId String
+  competencyId  String
+
+  certificate   Certificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  competency    Competency  @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+
+  @@unique([certificateId, competencyId])
+  @@index([certificateId])
+  @@index([competencyId])
+}
+
+// ============================================
+// REPORTS & ANALYTICS
+// ============================================
+
+model Report {
+  id             String   @id @default(uuid())
+  name           String
+  category       String
+  description    String?
+  template       String
+  parameters     Json?
+  scheduleConfig Json?    // ReportSchedule object
+  isFavorite     Boolean  @default(false)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  createdById    String
+  createdBy      User     @relation(fields: [createdById], references: [id])
+
+  executions     ReportExecution[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([category])
+}
+
+model ReportExecution {
+  id         String   @id @default(uuid())
+  reportId   String
+  status     ExecutionStatus @default(PENDING)
+  result     Json?
+  error      String?
+
+  report     Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  executedAt DateTime @default(now())
+  completedAt DateTime?
+
+  @@index([reportId])
+  @@index([status])
+  @@index([executedAt])
+}
+
+enum ExecutionStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+// ============================================
+// AI ASSISTANT
+// ============================================
+
+model Conversation {
+  id             String   @id @default(uuid())
+  userId         String
+  title          String?
+  context        Json?    // Context object (projectId, scenarioId, module)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  messages       ChatMessage[]
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String   @id @default(uuid())
+  conversationId String
+  role           MessageRole
+  content        String   @db.Text
+  metadata       Json?
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+model AIGovernanceLog {
+  id             String   @id @default(uuid())
+  actionType     String
+  parameters     Json
+  result         Json?
+  confidence     Float?
+  prompt         String?  @db.Text
+  response       String?  @db.Text
+  tokensUsed     Int?
+  costEstimate   Float?
+  userId         String?
+
+  createdAt      DateTime @default(now())
+
+  @@index([actionType])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// ============================================
+// INTEGRATIONS
+// ============================================
+
+model Integration {
+  id             String   @id @default(uuid())
+  name           String
+  type           IntegrationType
+  config         Json     // Integration-specific configuration
+  isEnabled      Boolean  @default(false)
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  lastSyncAt     DateTime?
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+  @@index([type])
+}
+
+enum IntegrationType {
+  SSO_AZURE_AD
+  SSO_GOOGLE
+  SSO_OKTA
+  SSO_SAML
+  HRIS_SAP_SUCCESSFACTORS
+  HRIS_WORKDAY
+  HRIS_ORACLE_HCM
+  HRIS_BAMBOOHR
+  HRIS_DYNAMICS365
+  SLACK
+  MICROSOFT365
+  GOOGLE_WORKSPACE
+}
